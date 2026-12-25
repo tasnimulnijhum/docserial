@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SerialSense — Predictive Clinic Queue Optimizer (Hult Prize 2027 MVP)</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter (UI) & Hind Siliguri (Crisp Bangla Typography) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            bangla: ['Hind Siliguri', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            navy: '#0F172A',
+            tealPrimary: '#0D9488',
+            roseAlert: '#E11D48',
+            amberWarn: '#D97706',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #F8FAFC;
+      color: #0F172A;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Subtle WhatsApp chat wallpaper pattern */
+    .wa-bg {
+      background-color: #EFEAE2;
+      background-image: radial-gradient(#d1ccc0 0.75px, transparent 0.75px);
+      background-size: 14px 14px;
+    }
+
+    /* Custom range slider styling */
+    input[type="range"] {
+      accent-color: #0D9488;
+    }
+
+    /* Smooth row highlight */
+    .row-selected {
+      background-color: #F0FDFA !important;
+      box-shadow: inset 3px 0 0 #0D9488;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+    .animate-pulse-dot {
+      animation: pulse-dot 1.6s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-teal-100 selection:text-teal-900">
+
+  <!-- Toast Notification Container (No alert()/confirm() used) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Top Navigation / Header Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <!-- Brand & Doctor Info -->
+      <div class="flex items-center gap-3.5">
+        <div class="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center text-white shadow-md shadow-teal-600/20 shrink-0">
+          <!-- Pulse / Queue Icon -->
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h4l3-9 4 18 3-9h4" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900">SerialSense</h1>
+            <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+              Hult Prize MVP
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-500 font-medium">
+            Dr. A. Rahman &bull; Medicine Specialist &bull; Khulna Evening Chamber
+          </p>
+        </div>
+      </div>
+
+      <!-- Live Clock & Reset Demo -->
+      <div class="flex items-center justify-between md:justify-end gap-3">
+        <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2">
+          <span class="w-2 h-2 rounded-full bg-teal-500 animate-pulse-dot"></span>
+          <span class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Live</span>
+          <span id="live-clock" class="text-sm font-bold text-slate-900 tabular-nums">--:--:-- --</span>
+        </div>
+
+        <button
+          id="btn-reset-demo"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition shadow-sm cursor-pointer"
+          title="Reset queue to initial demo state"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          Reset Demo
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Two-Column Responsive Layout -->
+  <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 flex-1">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- =================================================================== -->
+      <!-- LEFT / MAIN COLUMN (65% -> 8 of 12 cols on lg): Receptionist Center -->
+      <!-- =================================================================== -->
+      <section class="lg:col-span-8 flex flex-col gap-5">
+
+        <!-- Top KPI Strip (4 Compact Cards) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+          <!-- KPI 1: Currently Serving -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Currently Serving</p>
+            <div class="mt-1.5 flex items-baseline gap-2">
+              <span id="kpi-current-serial" class="text-2xl sm:text-3xl font-extrabold text-teal-600 tabular-nums">#12</span>
+              <span id="kpi-current-name" class="text-xs font-medium text-slate-500 truncate">Md. Karim</span>
+            </div>
+          </div>
+
+          <!-- KPI 2: Active Queue Length -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Active Queue</p>
+            <div class="mt-1.5 flex items-baseline gap-1.5">
+              <span id="kpi-queue-length" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums">5</span>
+              <span class="text-xs font-medium text-slate-500">waiting</span>
+            </div>
+          </div>
+
+          <!-- KPI 3: Predicted Avg Wait -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Predicted Avg Wait</p>
+            <div class="mt-1.5 flex items-baseline gap-1.5">
+              <span id="kpi-avg-wait" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums">18</span>
+              <span class="text-xs font-medium text-slate-500">min</span>
+            </div>
+          </div>
+
+          <!-- KPI 4: Live Session Delay -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Session Delay</p>
+            <div class="mt-1.5 flex items-baseline gap-1.5">
+              <span id="kpi-delay" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums">+0</span>
+              <span class="text-xs font-medium text-slate-500">min</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Primary Action Bar (3 Prominent Buttons) -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+          <div class="flex flex-wrap items-center gap-3">
+            <!-- Button 1: Call Next Patient -->
+            <button
+              id="btn-call-next"
+              type="button"
+              class="flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-semibold text-sm shadow-sm transition cursor-pointer"
+            >
+              <svg class="w-5 h-5 text-teal-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+              </svg>
+              Call Next Patient
+            </button>
+
+            <!-- Button 2: Doctor Delayed (+15m) -->
+            <button
+              id="btn-delay"
+              type="button"
+              class="flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-[0.99] text-white font-semibold text-sm shadow-sm transition cursor-pointer"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              Doctor Delayed (+15m)
+            </button>
+
+            <!-- Button 3: + Add Patient -->
+            <button
+              id="btn-toggle-add"
+              type="button"
+              class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 font-semibold text-sm transition cursor-pointer"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              Add Patient
+            </button>
+          </div>
+
+          <!-- Collapsible Inline Add-Patient Form -->
+          <form id="add-patient-form" class="hidden mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-4">
+              <label for="input-name" class="block text-xs font-semibold text-slate-600 mb-1">Patient Name</label>
+              <input
+                id="input-name"
+                type="text"
+                required
+                placeholder="e.g., Mahbubur Rahman"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+              />
+            </div>
+            <div class="sm:col-span-4">
+              <label for="input-phone" class="block text-xs font-semibold text-slate-600 mb-1">WhatsApp / Phone</label>
+              <input
+                id="input-phone"
+                type="tel"
+                required
+                placeholder="88017XXXXXXXX"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+              />
+            </div>
+            <div class="sm:col-span-2">
+              <label for="input-type" class="block text-xs font-semibold text-slate-600 mb-1">Visit Type</label>
+              <select
+                id="input-type"
+                class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+              >
+                <option value="New">New Patient</option>
+                <option value="Follow-up">Follow-up</option>
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <button
+                type="submit"
+                class="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm shadow-sm transition cursor-pointer"
+              >
+                Confirm
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Live Queue Table Card -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Live Chamber Queue</h2>
+              <p class="text-xs text-slate-500">Click <span class="font-semibold text-teal-700">WhatsApp</span> on any row to preview &amp; send their personalized Bangla alert.</p>
+            </div>
+            <span class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 self-start sm:self-auto">
+              <span class="w-2 h-2 rounded-full bg-teal-500"></span>
+              Auto-recalculating
+            </span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-4">Serial</th>
+                  <th class="py-3 px-4">Patient &amp; Type</th>
+                  <th class="py-3 px-4">Status</th>
+                  <th class="py-3 px-4">Predicted Turn</th>
+                  <th class="py-3 px-4">Leave Home (-18m)</th>
+                  <th class="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="queue-table-body" class="divide-y divide-slate-100 text-sm">
+                <!-- Populated dynamically via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- RIGHT COLUMN (35% -> 4 of 12 cols on lg): WhatsApp + Stats Engine   -->
+      <!-- =================================================================== -->
+      <aside class="lg:col-span-4 flex flex-col gap-5">
+
+        <!-- Top Card: Realistic Smartphone WhatsApp Preview -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+          <div class="flex items-center justify-between mb-3.5">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Live Patient WhatsApp Preview</h2>
+              <p id="preview-subtitle" class="text-xs text-slate-500">Selected: Serial #13 (Nusrat Jahan)</p>
+            </div>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+              Zero App Needed
+            </span>
+          </div>
+
+          <!-- Smartphone Frame -->
+          <div class="rounded-[28px] border-[6px] border-slate-900 bg-slate-900 shadow-lg overflow-hidden">
+            <!-- Phone Notch / Status Bar -->
+            <div class="bg-[#075E54] text-white px-4 pt-2.5 pb-3 flex items-center gap-3">
+              <div class="w-9 h-9 rounded-full bg-teal-500/30 border border-white/30 flex items-center justify-center font-bold text-sm shrink-0">
+                SS
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1">
+                  <p class="text-sm font-bold truncate">SerialSense Clinic Alert</p>
+                  <!-- Verified Check -->
+                  <svg class="w-3.5 h-3.5 text-emerald-300 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
+                  </svg>
+                </div>
+                <p class="text-[11px] text-emerald-100/90 truncate">Official Chamber Bot &bull; Khulna</p>
+              </div>
+            </div>
+
+            <!-- Chat Body -->
+            <div class="wa-bg p-3.5 min-h-[245px] flex flex-col justify-between gap-3">
+              <div class="self-center bg-white/80 backdrop-blur-sm text-slate-600 text-[10px] font-semibold px-2.5 py-0.5 rounded-full shadow-sm">
+                TODAY
+              </div>
+
+              <!-- Incoming Message Bubble -->
+              <div class="bg-white rounded-2xl rounded-tl-sm p-3.5 shadow-sm border border-slate-200/60 text-[13px] leading-relaxed text-slate-800">
+                <p id="wa-message-bangla" class="font-bangla text-[13.5px] leading-relaxed text-slate-900">
+                  <!-- Populated dynamically -->
+                </p>
+                <div id="wa-delay-banner" class="hidden mt-2 p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-bangla text-xs font-medium">
+                  <!-- Populated if sessionDelay > 0 -->
+                </div>
+                <p id="wa-message-english" class="mt-2 pt-2 border-t border-slate-100 text-[11.5px] text-slate-500">
+                  <!-- Populated dynamically -->
+                </p>
+                <div class="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-slate-400">
+                  <span id="wa-timestamp">7:05 PM</span>
+                  <svg class="w-3.5 h-3.5 text-sky-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7M11 13l4 4L25 7" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Real Working wa.me Button -->
+          <a
+            id="btn-open-whatsapp"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-sm shadow-sm transition"
+          >
+            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824z" />
+            </svg>
+            Send via Real WhatsApp (wa.me)
+          </a>
+        </div>
+
+        <!-- Bottom Card: Live Statistical Engine (Gamma Model) -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-bold text-slate-900">Live Statistical Engine</h2>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+              Gamma Model
+            </span>
+          </div>
+
+          <!-- Model Parameter Grid -->
+          <div class="grid grid-cols-2 gap-2.5 text-xs mb-4">
+            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+              <p class="text-slate-500 font-medium">New Patient Mean</p>
+              <p class="text-sm font-bold text-slate-900 mt-0.5">9.2 min <span class="text-[10px] font-normal text-slate-400">(k=4.0)</span></p>
+            </div>
+            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+              <p class="text-slate-500 font-medium">Follow-up Mean</p>
+              <p class="text-sm font-bold text-slate-900 mt-0.5">5.4 min <span class="text-[10px] font-normal text-slate-400">(k=3.5)</span></p>
+            </div>
+            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+              <p class="text-slate-500 font-medium">Arrival Buffer</p>
+              <p class="text-sm font-bold text-teal-700 mt-0.5">18 min</p>
+            </div>
+            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+              <p class="text-slate-500 font-medium">No-Show Factor</p>
+              <p id="stat-noshow-display" class="text-sm font-bold text-teal-700 mt-0.5">12%</p>
+            </div>
+          </div>
+
+          <!-- Interactive No-Show Rate Slider -->
+          <div class="pt-3 border-t border-slate-100">
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="slider-noshow" class="text-xs font-semibold text-slate-700">
+                Adjust Expected No-Show Rate (p)
+              </label>
+              <span id="slider-noshow-val" class="text-xs font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
+                12%
+              </span>
+            </div>
+            <input
+              id="slider-noshow"
+              type="range"
+              min="0"
+              max="25"
+              step="1"
+              value="12"
+              class="w-full h-2 bg-slate-200 rounded-lg cursor-pointer"
+            />
+            <div class="flex justify-between text-[10px] text-slate-400 font-medium mt-1">
+              <span>0% (All show)</span>
+              <span>12% (BD Avg)</span>
+              <span>25% (Rainy)</span>
+            </div>
+            <p class="mt-2.5 text-[11px] text-slate-500 leading-relaxed">
+              Formula: <code class="bg-slate-100 px-1 py-0.5 rounded text-slate-700">E[T] = &Sigma;(&mu;<sub>i</sub> &times; (1 - p)) + Delay</code>. Slide to watch all predicted turn times update live.
+            </p>
+          </div>
+        </div>
+
+      </aside>
+    </div>
+  </main>
+
+  <!-- Application Logic -->
+  <script>
+    (function () {
+      // =====================================================================
+      // 1. STATISTICAL MODEL CONSTANTS (Calibrated on Bangladesh OPD Study)
+      // =====================================================================
+      const GAMMA_MEAN_NEW = 9.2;       // minutes
+      const GAMMA_MEAN_FOLLOWUP = 5.4;  // minutes
+      const ARRIVAL_BUFFER_MIN = 18;    // minutes before predicted turn
+
+      // =====================================================================
+      // 2. APPLICATION STATE
+      // =====================================================================
+      let state = {
+        anchorTime: new Date(),
+        sessionDelayMin: 0,
+        noShowRate: 0.12,
+        selectedPatientId: 13,
+        nextSerial: 18,
+        patients: []
+      };
+
+      function createInitialPatients() {
+        return [
+          { id: 12, serial: 12, name: 'Md. Karim',      phone: '8801711000000', type: 'New',       status: 'In Chamber' },
+          { id: 13, serial: 13, name: 'Nusrat Jahan',   phone: '8801711000001', type: 'Follow-up', status: 'Waiting' },
+          { id: 14, serial: 14, name: 'Tanvir Ahmed',   phone: '8801711000002', type: 'New',       status: 'Waiting' },
+          { id: 15, serial: 15, name: 'Fatema Begum',   phone: '8801711000003', type: 'Follow-up', status: 'Waiting' },
+          { id: 16, serial: 16, name: 'Rafiqul Islam',  phone: '8801711000004', type: 'New',       status: 'Waiting' },
+          { id: 17, serial: 17, name: 'Sadia Akter',    phone: '8801711000005', type: 'New',       status: 'Waiting' }
+        ];
+      }
+
+      // =====================================================================
+      // 3. TIME & FORMATTING HELPERS
+      // =====================================================================
+      function addMinutes(date, mins) {
+        return new Date(date.getTime() + mins * 60000);
+      }
+
+      function formatTime(date) {
+        return date.toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true
+        });
+      }
+
+      function formatClock(date) {
+        return date.toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true
+        });
+      }
+
+      // Convert English digits to Bangla digits for authentic WhatsApp preview
+      function toBanglaDigits(str) {
+        const map = { '0': '০', '1': '১', '2': '২', '3': '৩', '4': '৪', '5': '৫', '6': '৬', '7': '৭', '8': '৮', '9': '৯' };
+        return String(str).replace(/[0-9]/g, (d) => map[d]);
+      }
+
+      // =====================================================================
+      // 4. TOAST NOTIFICATION SYSTEM
+      // =====================================================================
+      function showToast(message, tone = 'teal') {
+        const container = document.getElementById('toast-container');
+        const colors = {
+          teal: 'bg-slate-900 text-white border-teal-500',
+          rose: 'bg-rose-600 text-white border-rose-400',
+          amber: 'bg-amber-600 text-white border-amber-400'
+        };
+
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border-l-4 text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${colors[tone] || colors.teal}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 3200);
+      }
+
+      // =====================================================================
+      // 5. CORE PREDICTIVE ENGINE (ROLLING-HORIZON GAMMA MODEL)
+      // =====================================================================
+      function computeSchedule() {
+        const now = new Date();
+        // Base time is current anchor + any live doctor delay
+        let runningMin = state.sessionDelayMin;
+
+        // If someone is currently in the chamber, estimate ~50% remaining consultation time
+        const inChamber = state.patients.find((p) => p.status === 'In Chamber');
+        if (inChamber) {
+          const baseDur = inChamber.type === 'New' ? GAMMA_MEAN_NEW : GAMMA_MEAN_FOLLOWUP;
+          inChamber.predictedTurn = state.anchorTime;
+          inChamber.leaveHomeTime = null;
+          inChamber.waitFromNowMin = 0;
+          runningMin += Math.round(baseDur * 0.55);
+        }
+
+        let waitingRank = 0;
+        let totalWaitMin = 0;
+        let waitingCount = 0;
+
+        state.patients.forEach((p) => {
+          if (p.status === 'Waiting') {
+            waitingRank += 1;
+            waitingCount += 1;
+
+            const predictedTurn = addMinutes(state.anchorTime, runningMin);
+            const leaveHomeTime = addMinutes(predictedTurn, -ARRIVAL_BUFFER_MIN);
+
+            p.predictedTurn = predictedTurn;
+            p.leaveHomeTime = leaveHomeTime;
+            p.waitFromNowMin = Math.max(0, Math.round((predictedTurn - now) / 60000));
+            p.alertReady = waitingRank <= 2 || leaveHomeTime <= addMinutes(now, 5);
+
+            totalWaitMin += p.waitFromNowMin;
+
+            // Advance running clock by expected service time weighted by (1 - noShowRate)
+            const expectedService = (p.type === 'New' ? GAMMA_MEAN_NEW : GAMMA_MEAN_FOLLOWUP) * (1 - state.noShowRate);
+            runningMin += expectedService;
+          } else if (p.status === 'No-Show' || p.status === 'Completed') {
+            p.predictedTurn = null;
+            p.leaveHomeTime = null;
+            p.alertReady = false;
+          }
+        });
+
+        return {
+          inChamber,
+          waitingCount,
+          avgWaitMin: waitingCount > 0 ? Math.round(totalWaitMin / waitingCount) : 0
+        };
+      }
+
+      // =====================================================================
+      // 6. RENDER UI
+      // =====================================================================
+      function render() {
+        const summary = computeSchedule();
+
+        // Update KPI Strip
+        document.getElementById('kpi-current-serial').textContent = summary.inChamber ? `#${summary.inChamber.serial}` : '—';
+        document.getElementById('kpi-current-name').textContent = summary.inChamber ? summary.inChamber.name : 'Chamber idle';
+        document.getElementById('kpi-queue-length').textContent = summary.waitingCount;
+        document.getElementById('kpi-avg-wait').textContent = summary.avgWaitMin;
+
+        const delayEl = document.getElementById('kpi-delay');
+        delayEl.textContent = `+${state.sessionDelayMin}`;
+        delayEl.className = state.sessionDelayMin > 0
+          ? 'text-2xl sm:text-3xl font-extrabold text-rose-600 tabular-nums'
+          : 'text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums';
+
+        // Update Statistical Engine display
+        const pct = Math.round(state.noShowRate * 100);
+        document.getElementById('stat-noshow-display').textContent = `${pct}%`;
+        document.getElementById('slider-noshow-val').textContent = `${pct}%`;
+
+        // Render Queue Table (show active + no-show; hide completed to keep view crisp)
+        const tbody = document.getElementById('queue-table-body');
+        tbody.innerHTML = '';
+
+        const visiblePatients = state.patients.filter((p) => p.status !== 'Completed');
+
+        if (visiblePatients.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="6" class="py-10 text-center text-slate-400 text-sm">
+                All patients served! Click <strong>+ Add Patient</strong> or <strong>Reset Demo</strong>.
+              </td>
+            </tr>`;
+        } else {
+          visiblePatients.forEach((p) => {
+            const tr = document.createElement('tr');
+            const isSelected = p.id === state.selectedPatientId;
+            tr.className = `transition hover:bg-slate-50/80 ${isSelected ? 'row-selected' : ''} ${p.status === 'No-Show' ? 'opacity-55 bg-slate-50/60' : ''}`;
+
+            // Type Badge
+            const typeBadge = p.type === 'New'
+              ? `<span class="inline-block px-2 py-0.5 text-[10px] font-bold uppercase rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">New</span>`
+              : `<span class="inline-block px-2 py-0.5 text-[10px] font-bold uppercase rounded-md bg-teal-50 text-teal-700 border border-teal-200">Follow-up</span>`;
+
+            // Status Badge
+            let statusBadge = '';
+            if (p.status === 'In Chamber') {
+              statusBadge = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-teal-600 text-white"><span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse-dot"></span>In Chamber</span>`;
+            } else if (p.status === 'No-Show') {
+              statusBadge = `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">No-Show</span>`;
+            } else if (p.alertReady) {
+              statusBadge = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200"><span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse-dot"></span>Leave Now</span>`;
+            } else {
+              statusBadge = `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">Waiting</span>`;
+            }
+
+            const turnStr = p.status === 'In Chamber'
+              ? `<span class="font-semibold text-teal-700">Now</span>`
+              : (p.predictedTurn ? `<span class="font-bold text-slate-900 tabular-nums">${formatTime(p.predictedTurn)}</span>` : '—');
+
+            const leaveStr = p.leaveHomeTime
+              ? `<span class="font-semibold text-teal-700 tabular-nums">${formatTime(p.leaveHomeTime)}</span>`
+              : '—';
+
+            const canAct = p.status === 'Waiting';
+
+            tr.innerHTML = `
+              <td class="py-3.5 px-4 font-extrabold text-slate-900 tabular-nums">#${p.serial}</td>
+              <td class="py-3.5 px-4">
+                <div class="font-semibold text-slate-900">${p.name}</div>
+                <div class="mt-0.5 flex items-center gap-1.5">
+                  ${typeBadge}
+                  <span class="text-[11px] text-slate-400 tabular-nums">${p.phone}</span>
+                </div>
+              </td>
+              <td class="py-3.5 px-4 whitespace-nowrap">${statusBadge}</td>
+              <td class="py-3.5 px-4 whitespace-nowrap">${turnStr}</td>
+              <td class="py-3.5 px-4 whitespace-nowrap">${leaveStr}</td>
+              <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-1.5">
+                  ${canAct ? `
+                    <button
+                      type="button"
+                      data-action="whatsapp"
+                      data-id="${p.id}"
+                      class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition cursor-pointer"
+                    >
+                      WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      data-action="noshow"
+                      data-id="${p.id}"
+                      class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-200 text-xs font-semibold transition cursor-pointer"
+                    >
+                      No-Show
+                    </button>
+                  ` : `<span class="text-xs text-slate-400">—</span>`}
+                </div>
+              </td>
+            `;
+            tbody.appendChild(tr);
+          });
+        }
+
+        renderWhatsAppPreview(summary.inChamber);
+      }
+
+      // =====================================================================
+      // 7. WHATSAPP PREVIEW & REAL wa.me LINK GENERATOR
+      // =====================================================================
+      function renderWhatsAppPreview(inChamber) {
+        // Default to selected waiting patient, or fallback to first waiting patient
+        let target = state.patients.find((p) => p.id === state.selectedPatientId && p.status === 'Waiting');
+        if (!target) {
+          target = state.patients.find((p) => p.status === 'Waiting');
+          if (target) state.selectedPatientId = target.id;
+        }
+
+        const subtitleEl = document.getElementById('preview-subtitle');
+        const banglaEl = document.getElementById('wa-message-bangla');
+        const delayEl = document.getElementById('wa-delay-banner');
+        const engEl = document.getElementById('wa-message-english');
+        const timeEl = document.getElementById('wa-timestamp');
+        const waBtn = document.getElementById('btn-open-whatsapp');
+
+        timeEl.textContent = formatTime(new Date());
+
+        if (!target) {
+          subtitleEl.textContent = 'No waiting patients in queue';
+          banglaEl.textContent = 'বর্তমানে কোনো অপেক্ষমাণ রোগী নেই। নতুন রোগী যোগ করুন।';
+          delayEl.classList.add('hidden');
+          engEl.textContent = 'Add a patient to preview their live Bangla WhatsApp alert.';
+          waBtn.href = '#';
+          waBtn.classList.add('opacity-50', 'pointer-events-none');
+          return;
+        }
+
+        waBtn.classList.remove('opacity-50', 'pointer-events-none');
+
+        const currentSerialNum = inChamber ? inChamber.serial : target.serial - 1;
+        const predTimeStr = formatTime(target.predictedTurn);
+        const leaveTimeStr = formatTime(target.leaveHomeTime);
+
+        const banglaMsg = `আসসালামু আলাইকুম ${target.name}! ডাঃ রহমানের চেম্বারে এখন সিরিয়াল #${toBanglaDigits(currentSerialNum)} চলছে। আপনার সিরিয়াল: #${toBanglaDigits(target.serial)}। আমাদের স্ট্যাটিস্টিক্যাল হিসাব অনুযায়ী আপনার ডাক পড়বে ${toBanglaDigits(predTimeStr)}। অনুগ্রহ করে ${toBanglaDigits(leaveTimeStr)}-এ বাসা থেকে রওনা দিন।`;
+
+        const engMsg = `SerialSense Update: Serial #${currentSerialNum} is in chamber. Your Serial #${target.serial} is predicted at ${predTimeStr}. Please leave home at ${leaveTimeStr}.`;
+
+        subtitleEl.textContent = `Selected: Serial #${target.serial} (${target.name})`;
+        banglaEl.textContent = banglaMsg;
+        engEl.textContent = engMsg;
+
+        let fullWaText = `${banglaMsg}\n\n${engMsg}`;
+
+        if (state.sessionDelayMin > 0) {
+          const delayNotice = `⚠️ জরুরি নোটিশ: ডাক্তারের চেম্বার বর্তমানে ${toBanglaDigits(state.sessionDelayMin)} মিনিট বিলম্বে চলছে। উপরের সময়টি আপডেট করে দেওয়া হয়েছে।`;
+          delayEl.textContent = delayNotice;
+          delayEl.classList.remove('hidden');
+          fullWaText = `${banglaMsg}\n\n${delayNotice}\n\n${engMsg}`;
+        } else {
+          delayEl.classList.add('hidden');
+        }
+
+        const cleanPhone = target.phone.replace(/[^0-9]/g, '');
+        waBtn.href = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(fullWaText)}`;
+      }
+
+      // =====================================================================
+      // 8. EVENT HANDLERS
+      // =====================================================================
+      // Call Next Patient
+      document.getElementById('btn-call-next').addEventListener('click', () => {
+        const current = state.patients.find((p) => p.status === 'In Chamber');
+        const nextWaiting = state.patients.find((p) => p.status === 'Waiting');
+
+        if (!nextWaiting) {
+          if (current) {
+            current.status = 'Completed';
+            render();
+            showToast(`Serial #${current.serial} completed. Queue is now empty!`, 'teal');
+          } else {
+            showToast('No waiting patients to call.', 'amber');
+          }
+          return;
+        }
+
+        if (current) current.status = 'Completed';
+        nextWaiting.status = 'In Chamber';
+        state.anchorTime = new Date(); // Re-anchor live clock to exact moment next patient enters
+
+        // Auto-select the next waiting patient for WhatsApp preview
+        const upcoming = state.patients.find((p) => p.status === 'Waiting');
+        if (upcoming) state.selectedPatientId = upcoming.id;
+
+        render();
+        showToast(`Called Serial #${nextWaiting.serial} (${nextWaiting.name}) into chamber. Queue recalculated!`, 'teal');
+      });
+
+      // Doctor Delayed (+15m)
+      document.getElementById('btn-delay').addEventListener('click', () => {
+        state.sessionDelayMin += 15;
+        render();
+        showToast(`Doctor delay updated to +${state.sessionDelayMin}m. All patient alerts shifted & ready!`, 'rose');
+      });
+
+      // Toggle Inline Add Patient Form
+      const addForm = document.getElementById('add-patient-form');
+      document.getElementById('btn-toggle-add').addEventListener('click', () => {
+        addForm.classList.toggle('hidden');
+        if (!addForm.classList.contains('hidden')) {
+          document.getElementById('input-name').focus();
+        }
+      });
+
+      // Submit New Patient
+      addForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const nameInput = document.getElementById('input-name');
+        const phoneInput = document.getElementById('input-phone');
+        const typeInput = document.getElementById('input-type');
+
+        const name = nameInput.value.trim();
+        const phone = phoneInput.value.trim() || '8801711000099';
+        const type = typeInput.value;
+
+        if (!name) return;
+
+        const newPatient = {
+          id: state.nextSerial,
+          serial: state.nextSerial,
+          name,
+          phone,
+          type,
+          status: 'Waiting'
+        };
+
+        state.patients.push(newPatient);
+        state.selectedPatientId = newPatient.id;
+        state.nextSerial += 1;
+
+        nameInput.value = '';
+        phoneInput.value = '';
+        addForm.classList.add('hidden');
+
+        render();
+        showToast(`Added Serial #${newPatient.serial} (${newPatient.name}) to live queue.`, 'teal');
+      });
+
+      // Table Row Actions (Event Delegation)
+      document.getElementById('queue-table-body').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+
+        const action = btn.getAttribute('data-action');
+        const id = Number(btn.getAttribute('data-id'));
+        const patient = state.patients.find((p) => p.id === id);
+        if (!patient) return;
+
+        if (action === 'whatsapp') {
+          state.selectedPatientId = id;
+          render();
+          showToast(`WhatsApp alert ready for #${patient.serial} (${patient.name}).`, 'teal');
+        } else if (action === 'noshow') {
+          patient.status = 'No-Show';
+          render();
+          showToast(`Marked #${patient.serial} (${patient.name}) as No-Show. Subsequent times pulled forward!`, 'amber');
+        }
+      });
+
+      // Interactive No-Show Slider
+      document.getElementById('slider-noshow').addEventListener('input', (e) => {
+        state.noShowRate = Number(e.target.value) / 100;
+        render();
+      });
+
+      // Reset Demo
+      document.getElementById('btn-reset-demo').addEventListener('click', () => {
+        state.anchorTime = new Date();
+        state.sessionDelayMin = 0;
+        state.noShowRate = 0.12;
+        state.selectedPatientId = 13;
+        state.nextSerial = 18;
+        state.patients = createInitialPatients();
+        document.getElementById('slider-noshow').value = 12;
+        addForm.classList.add('hidden');
+        render();
+        showToast('Demo reset to live Khulna evening chamber state.', 'teal');
+      });
+
+      // Live Clock Ticker
+      function startClock() {
+        const clockEl = document.getElementById('live-clock');
+        const tick = () => {
+          clockEl.textContent = formatClock(new Date());
+        };
+        tick();
+        setInterval(tick, 1000);
+      }
+
+      // Initialize on Load
+      window.addEventListener('DOMContentLoaded', () => {
+        state.patients = createInitialPatients();
+        startClock();
+        render();
+      });
+    })();
+  </script>
+</body>
+</html>
