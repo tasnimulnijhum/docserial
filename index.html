@@ -271,7 +271,7 @@
                   <th class="py-3 px-4">Patient &amp; Type</th>
                   <th class="py-3 px-4">Status</th>
                   <th class="py-3 px-4">Predicted Turn</th>
-                  <th class="py-3 px-4">Leave Home (-20m)</th>
+                  <th id="th-arrival-buffer" class="py-3 px-4">Arrive at Clinic (-20m)</th>
                   <th class="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -293,10 +293,10 @@
           <div class="flex items-center justify-between mb-3.5">
             <div>
               <h2 class="text-sm font-bold text-slate-900">Live Patient WhatsApp Preview</h2>
-              <p id="preview-subtitle" class="text-xs text-slate-500">Selected: Serial #13 (Nusrat Jahan)</p>
+              <p id="preview-subtitle" class="text-xs text-slate-500">Selected: Serial #16 (Tanvir Ahmed)</p>
             </div>
-            <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-              Zero App Needed
+            <span id="preview-alert-badge" class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+              Early Arrival Alert
             </span>
           </div>
 
@@ -373,20 +373,38 @@
           <!-- Model Parameter Grid -->
           <div class="grid grid-cols-2 gap-2.5 text-xs mb-4">
             <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-              <p class="text-slate-500 font-medium">New Patient Mean</p>
-              <p class="text-sm font-bold text-slate-900 mt-0.5">9.2 min <span class="text-[10px] font-normal text-slate-400">(k=4.0)</span></p>
-            </div>
-            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-              <p class="text-slate-500 font-medium">Follow-up Mean</p>
-              <p class="text-sm font-bold text-slate-900 mt-0.5">5.4 min <span class="text-[10px] font-normal text-slate-400">(k=3.5)</span></p>
-            </div>
-            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-              <p class="text-slate-500 font-medium">Arrival Buffer</p>
-              <p class="text-sm font-bold text-teal-700 mt-0.5">20 min</p>
+              <p class="text-slate-500 font-medium">Safety Buffer</p>
+              <p id="stat-buffer-display" class="text-sm font-bold text-teal-700 mt-0.5">20 min</p>
             </div>
             <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
               <p class="text-slate-500 font-medium">No-Show Factor</p>
               <p id="stat-noshow-display" class="text-sm font-bold text-teal-700 mt-0.5">12%</p>
+            </div>
+          </div>
+
+          <!-- Interactive Clinic Safety Buffer Slider -->
+          <div class="pt-3 border-t border-slate-100 mb-3.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="slider-buffer" class="text-xs font-semibold text-slate-700">
+                Clinic Safety Buffer (Early Arrival)
+              </label>
+              <span id="slider-buffer-val" class="text-xs font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
+                20 min
+              </span>
+            </div>
+            <input
+              id="slider-buffer"
+              type="range"
+              min="15"
+              max="45"
+              step="5"
+              value="20"
+              class="w-full h-2 bg-slate-200 rounded-lg cursor-pointer"
+            />
+            <div class="flex justify-between text-[10px] text-slate-400 font-medium mt-1">
+              <span>15m (Normal)</span>
+              <span>30m (Busy)</span>
+              <span>45m (Rain/Traffic)</span>
             </div>
           </div>
 
@@ -434,7 +452,7 @@
       // =====================================================================
       const GAMMA_MEAN_NEW = 9.2;       // minutes (Gamma k=4.0, scale=2.3)
       const GAMMA_MEAN_FOLLOWUP = 5.4;  // minutes (Gamma k=3.5, scale=1.55)
-      const ARRIVAL_BUFFER_MIN = 20;    // minutes before predicted turn
+      const DEFAULT_BUFFER_MIN = 20;    // default safety cushion before predicted turn
 
       // =====================================================================
       // 2. APPLICATION STATE
@@ -443,7 +461,8 @@
         anchorTime: new Date(),
         sessionDelayMin: 0,
         noShowRate: 0.12,
-        selectedPatientId: 13,
+        arrivalBufferMin: DEFAULT_BUFFER_MIN,
+        selectedPatientId: 16,
         nextSerial: 19,
         patients: []
       };
@@ -550,14 +569,14 @@
         waitingPatients.forEach((p) => {
           const waitMin = Math.max(0, Math.round(cumulativeMin));
           const predictedTurn = new Date(state.anchorTime.getTime() + waitMin * 60000);
-          const leaveHomeDate = new Date(predictedTurn.getTime() - ARRIVAL_BUFFER_MIN * 60000);
-          const leaveNow = leaveHomeDate.getTime() <= state.anchorTime.getTime();
+          const arriveByDate = new Date(predictedTurn.getTime() - state.arrivalBufferMin * 60000);
+          const arriveNow = arriveByDate.getTime() <= state.anchorTime.getTime();
 
           predictions.set(p.id, {
             waitMin,
             predictedTurn,
-            leaveHomeDate,
-            leaveNow
+            arriveByDate,
+            arriveNow
           });
 
           totalWaitMin += waitMin;
@@ -595,14 +614,17 @@
 
         const delayEl = document.getElementById('kpi-delay');
         delayEl.textContent = `+${state.sessionDelayMin}`;
-        delayEl.className = state.sessionDelayMin > 0
-          ? 'text-2xl sm:text-3xl font-extrabold text-rose-600 tabular-nums'
-          : 'text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums';
+        delayEl.className = `text-2xl sm:text-3xl font-extrabold tabular-nums ${state.sessionDelayMin > 0 ? 'text-rose-600' : 'text-slate-900'}`;
 
-        // Update No-Show Rate Indicators
+        // Update No-Show Rate & Safety Buffer Indicators
         const noShowPct = `${Math.round(state.noShowRate * 100)}%`;
         document.getElementById('stat-noshow-display').textContent = noShowPct;
         document.getElementById('slider-noshow-val').textContent = noShowPct;
+
+        const bufferLabel = `${state.arrivalBufferMin} min`;
+        document.getElementById('stat-buffer-display').textContent = bufferLabel;
+        document.getElementById('slider-buffer-val').textContent = bufferLabel;
+        document.getElementById('th-arrival-buffer').textContent = `Arrive at Clinic (-${state.arrivalBufferMin}m)`;
 
         // Render Queue Table
         renderQueueTable(summary);
@@ -635,20 +657,25 @@
             : '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100">New</span>';
 
           let predTurnCell = '<span class="text-slate-400">—</span>';
-          let leaveHomeCell = '<span class="text-slate-400">—</span>';
+          let arriveByCell = '<span class="text-slate-400">—</span>';
 
           if (p.status === 'In Chamber') {
             predTurnCell = '<span class="font-semibold text-teal-700">Now</span>';
-            leaveHomeCell = '<span class="text-xs text-slate-500">Inside</span>';
+            arriveByCell = '<span class="text-xs text-slate-500">Inside</span>';
           } else if (pred) {
             predTurnCell = `
               <div class="font-semibold text-slate-900 tabular-nums">${formatTime(pred.predictedTurn)}</div>
               <div class="text-[11px] text-slate-500">in ~${pred.waitMin} min</div>
             `;
-            leaveHomeCell = pred.leaveNow
-              ? '<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">Leave Now</span>'
-              : `<span class="font-semibold text-teal-700 tabular-nums">${formatTime(pred.leaveHomeDate)}</span>`;
+            arriveByCell = pred.arriveNow
+              ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold"><span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse-dot"></span>Stay Ready (In Lobby)</span>'
+              : `<span class="font-semibold text-teal-700 tabular-nums">${formatTime(pred.arriveByDate)}</span>`;
           }
+
+          const alertBtnLabel = (pred && pred.arriveNow) ? 'Ready Alert' : 'Arrival Alert';
+          const alertBtnStyle = (pred && pred.arriveNow)
+            ? 'bg-amber-50 text-amber-800 hover:bg-amber-100 border-amber-200'
+            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200';
 
           const tr = document.createElement('tr');
           tr.className = `transition hover:bg-slate-50/80 ${isSelected ? 'row-selected' : ''} ${p.status === 'Done' || p.status === 'No-Show' ? 'opacity-60' : ''}`;
@@ -661,12 +688,12 @@
             </td>
             <td class="py-3.5 px-4">${statusBadge}</td>
             <td class="py-3.5 px-4">${predTurnCell}</td>
-            <td class="py-3.5 px-4">${leaveHomeCell}</td>
+            <td class="py-3.5 px-4">${arriveByCell}</td>
             <td class="py-3.5 px-4 text-right whitespace-nowrap">
               <div class="inline-flex items-center gap-1.5">
                 ${p.status === 'Waiting' ? `
-                  <button type="button" data-action="preview" data-id="${p.id}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer">
-                    WhatsApp
+                  <button type="button" data-action="preview" data-id="${p.id}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${alertBtnStyle}">
+                    ${alertBtnLabel}
                   </button>
                   <button type="button" data-action="noshow" data-id="${p.id}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer">
                     No-Show
@@ -686,6 +713,7 @@
 
       function renderWhatsAppPreview(summary) {
         const subtitleEl = document.getElementById('preview-subtitle');
+        const badgeEl = document.getElementById('preview-alert-badge');
         const banglaEl = document.getElementById('wa-message-bangla');
         const engEl = document.getElementById('wa-message-english');
         const delayBannerEl = document.getElementById('wa-delay-banner');
@@ -716,182 +744,195 @@
         const pred = summary.predictions.get(target.id);
         const currentSerialNum = summary.inChamber ? summary.inChamber.serial : target.serial;
         const predTimeStr = formatTime(pred.predictedTurn);
-        const leaveTimeStr = pred.leaveNow ? 'এখনই (Now)' : formatTime(pred.leaveHomeDate);
+        const arriveTimeStr = formatTime(pred.arriveByDate);
 
-        const banglaMsg = `আসসালামু আলাইকুম ${target.name}! ডাঃ রহমানের চেম্বারে এখন সিরিয়াল #${toBanglaDigits(currentSerialNum)} চলছে। আপনার সিরিয়াল: #${toBanglaDigits(target.serial)}। আমাদের স্ট্যাটিস্টিক্যাল হিসাব অনুযায়ী আপনার ডাক পড়বে ${toBanglaDigits(predTimeStr)}। অনুগ্রহ করে ${pred.leaveNow ? 'এখনই' : toBanglaDigits(leaveTimeStr) + '-এ'} বাসা থেকে রওনা দিন।`;
+        let banglaMsg = '';
+        let engMsg = '';
 
-        const engMsg = `DocSerial Update: Serial #${currentSerialNum} is in chamber. Your Serial #${target.serial} is predicted at ${predTimeStr}. Please leave home ${pred.leaveNow ? 'now' : 'at ' + formatTime(pred.leaveHomeDate)}.`;
+        if (pred.arriveNow) {
+          badgeEl.textContent = 'Stay Ready Alert';
+          badgeEl.className = 'px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-semibold';
+          banglaMsg = `🔔 প্রস্তুত থাকুন! আসসালামু আলাইকুম ${target.name}, ডাঃ রহমানের চেম্বারে এখন সিরিয়াল #${toBanglaDigits(currentSerialNum)} চলছে। আপনার সিরিয়াল #${toBanglaDigits(target.serial)} আর প্রায় ${toBanglaDigits(pred.waitMin)} মিনিটের মধ্যে ডাকা হবে (${toBanglaDigits(predTimeStr)})। অনুগ্রহ করে ক্লিনিকের ওয়েটিং রুমে প্রস্তুত থাকুন।`;
+          engMsg = `Stay Ready Alert: Serial #${currentSerialNum} is in chamber. Your Serial #${target.serial} will be called in ~${pred.waitMin} min (${predTimeStr}). Please stay ready in the clinic waiting room.`;
+        } else {
+          badgeEl.textContent = 'Early Arrival Alert';
+          badgeEl.className = 'px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold';
+          banglaMsg = `আসসালামু আলাইকুম ${target.name}! ডাঃ রহমানের চেম্বারে এখন সিরিয়াল #${toBanglaDigits(currentSerialNum)} চলছে। আপনার সিরিয়াল: #${toBanglaDigits(target.serial)}। আমাদের হিসাব অনুযায়ী আপনার ডাক পড়বে ${toBanglaDigits(predTimeStr)}। সিরিয়াল মিস না করতে অনুগ্রহ করে ${toBanglaDigits(arriveTimeStr)}-এর মধ্যে ক্লিনিকে উপস্থিত হোন (${toBanglaDigits(state.arrivalBufferMin)} মিনিট আগে)।`;
+          engMsg = `DocSerial Update: Serial #${currentSerialNum} is in chamber. Your Serial #${target.serial} is predicted at ${predTimeStr}. Please arrive at the clinic by ${arriveTimeStr} (${state.arrivalBufferMin} min early to avoid missing your turn).`;
+        }
 
         subtitleEl.textContent = `Selected: Serial #${target.serial} (${target.name})`;
         banglaEl.textContent = banglaMsg;
         engEl.textContent = engMsg;
 
+        // Show or hide the live doctor-delay banner inside WhatsApp preview
+        let fullWaText = `${banglaMsg}\n\n${engMsg}`;
         if (state.sessionDelayMin > 0) {
-          delayBannerEl.textContent = `⚠️ জরুরি নোটিশ: ডাক্তার ${toBanglaDigits(state.sessionDelayMin)} মিনিট বিলম্বে আছেন। সময়সূচী স্বয়ংক্রিয়ভাবে আপডেট করা হয়েছে।`;
+          const delayText = `⚠️ ডাক্তার সাহেব ${toBanglaDigits(state.sessionDelayMin)} মিনিট দেরিতে চেম্বার চালাচ্ছেন—আপনার সময় স্বয়ংক্রিয়ভাবে আপডেট করা হয়েছে।`;
+          delayBannerEl.textContent = delayText;
           delayBannerEl.classList.remove('hidden');
+          fullWaText = `${banglaMsg}\n\n${delayText}\n\n${engMsg}`;
         } else {
           delayBannerEl.classList.add('hidden');
         }
-
-        const fullWaText = state.sessionDelayMin > 0
-          ? `${banglaMsg}\n\n[বিঃদ্রঃ ডাক্তার ${toBanglaDigits(state.sessionDelayMin)} মিনিট বিলম্বে আছেন]\n\n${engMsg}`
-          : `${banglaMsg}\n\n${engMsg}`;
 
         const cleanPhone = sanitizePhone(target.phone);
         waBtn.href = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(fullWaText)}`;
       }
 
       // =====================================================================
-      // 6. EVENT LISTENERS
+      // 6. EVENT HANDLERS
       // =====================================================================
-      const addForm = document.getElementById('add-patient-form');
+      function bindEvents() {
+        // Call Next Patient
+        document.getElementById('btn-call-next').addEventListener('click', () => {
+          const currentIdx = state.patients.findIndex((p) => p.status === 'In Chamber');
+          const nextIdx = state.patients.findIndex((p) => p.status === 'Waiting');
 
-      // Call Next Patient
-      document.getElementById('btn-call-next').addEventListener('click', () => {
-        const current = state.patients.find((p) => p.status === 'In Chamber');
-        const nextWaiting = state.patients.find((p) => p.status === 'Waiting');
-
-        if (!current && !nextWaiting) {
-          showToast('Queue is already empty.', 'amber');
-          return;
-        }
-
-        if (current) {
-          current.status = 'Done';
-        }
-
-        if (nextWaiting) {
-          nextWaiting.status = 'In Chamber';
-          state.anchorTime = new Date();
-          const upcoming = state.patients.find((p) => p.status === 'Waiting');
-          if (upcoming) {
-            state.selectedPatientId = upcoming.id;
+          if (currentIdx !== -1) {
+            state.patients[currentIdx].status = 'Done';
           }
-          showToast(`Called Serial #${nextWaiting.serial} (${nextWaiting.name}). All ETAs recalculated!`, 'teal');
-        } else {
-          showToast('All patients completed for this session!', 'teal');
-        }
 
-        render();
-      });
+          if (nextIdx !== -1) {
+            const nextPatient = state.patients[nextIdx];
+            nextPatient.status = 'In Chamber';
+            state.anchorTime = new Date();
+            showToast(`Called Serial #${nextPatient.serial} (${nextPatient.name}) into chamber.`, 'teal');
+          } else {
+            showToast('All waiting patients have been served!', 'amber');
+          }
 
-      // Doctor Delayed (+15m)
-      document.getElementById('btn-delay').addEventListener('click', () => {
-        state.sessionDelayMin += 15;
-        render();
-        showToast(`Doctor delay updated to +${state.sessionDelayMin} min. Patient alerts shifted automatically.`, 'rose');
-      });
-
-      // Toggle Add Patient Form
-      document.getElementById('btn-toggle-add').addEventListener('click', () => {
-        addForm.classList.toggle('hidden');
-        if (!addForm.classList.contains('hidden')) {
-          document.getElementById('input-name').focus();
-        }
-      });
-
-      // Add Patient Submit
-      addForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const nameInput = document.getElementById('input-name');
-        const phoneInput = document.getElementById('input-phone');
-        const typeInput = document.getElementById('input-type');
-
-        const name = nameInput.value.trim();
-        const phone = phoneInput.value.trim();
-        const type = typeInput.value;
-
-        if (!name || !phone) {
-          showToast('Please enter both patient name and phone number.', 'amber');
-          return;
-        }
-
-        const newPatient = {
-          id: state.nextSerial,
-          serial: state.nextSerial,
-          name,
-          phone,
-          type,
-          status: 'Waiting'
-        };
-
-        state.patients.push(newPatient);
-        state.selectedPatientId = newPatient.id;
-        state.nextSerial += 1;
-
-        nameInput.value = '';
-        phoneInput.value = '';
-        addForm.classList.add('hidden');
-        render();
-        showToast(`Added Serial #${newPatient.serial} (${newPatient.name}) to live queue.`, 'teal');
-      });
-
-      // Queue Table Row Actions (Delegation)
-      document.getElementById('queue-table-body').addEventListener('click', (e) => {
-        const btn = e.target.closest('button[data-action]');
-        if (!btn) return;
-
-        const action = btn.dataset.action;
-        const id = Number(btn.dataset.id);
-        const patient = state.patients.find((p) => p.id === id);
-        if (!patient) return;
-
-        if (action === 'preview') {
-          state.selectedPatientId = patient.id;
           render();
-          showToast(`Previewing Bangla WhatsApp alert for Serial #${patient.serial}.`, 'teal');
-        } else if (action === 'noshow') {
-          patient.status = 'No-Show';
-          render();
-          showToast(`Marked Serial #${patient.serial} as No-Show. Queue compressed live!`, 'amber');
-        } else if (action === 'restore') {
-          patient.status = 'Waiting';
-          state.selectedPatientId = patient.id;
-          render();
-          showToast(`Restored Serial #${patient.serial} back to Waiting.`, 'teal');
-        }
-      });
+        });
 
-      // No-Show Rate Slider
-      document.getElementById('slider-noshow').addEventListener('input', (e) => {
-        const pct = Number(e.target.value);
-        state.noShowRate = pct / 100;
-        render();
-      });
+        // Doctor Delayed (+15m)
+        document.getElementById('btn-delay').addEventListener('click', () => {
+          state.sessionDelayMin += 15;
+          showToast(`Session delayed by +15 min (Total: +${state.sessionDelayMin}m). All times updated.`, 'rose');
+          render();
+        });
 
-      // Reset Demo
-      document.getElementById('btn-reset-demo').addEventListener('click', () => {
-        state.anchorTime = new Date();
-        state.sessionDelayMin = 0;
-        state.noShowRate = 0.12;
-        state.selectedPatientId = 13;
-        state.nextSerial = 19;
-        state.patients = createInitialPatients();
-        document.getElementById('slider-noshow').value = 12;
-        addForm.classList.add('hidden');
-        render();
-        showToast('Demo reset to live evening chamber state.', 'teal');
-      });
+        // Toggle Add Patient Form
+        const addForm = document.getElementById('add-patient-form');
+        document.getElementById('btn-toggle-add').addEventListener('click', () => {
+          addForm.classList.toggle('hidden');
+          if (!addForm.classList.contains('hidden')) {
+            document.getElementById('input-name').focus();
+          }
+        });
+
+        // Submit Add Patient Form
+        addForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const nameInput = document.getElementById('input-name');
+          const phoneInput = document.getElementById('input-phone');
+          const typeInput = document.getElementById('input-type');
+
+          const name = nameInput.value.trim();
+          const phone = sanitizePhone(phoneInput.value.trim());
+          const type = typeInput.value;
+
+          if (!name || phone.length < 10) {
+            showToast('Please enter a valid patient name and phone number.', 'amber');
+            return;
+          }
+
+          const newPatient = {
+            id: state.nextSerial,
+            serial: state.nextSerial,
+            name,
+            phone,
+            type,
+            status: 'Waiting'
+          };
+
+          state.patients.push(newPatient);
+          state.selectedPatientId = newPatient.id;
+          state.nextSerial += 1;
+
+          addForm.reset();
+          addForm.classList.add('hidden');
+          showToast(`Added Serial #${newPatient.serial} (${newPatient.name}) to queue.`, 'teal');
+          render();
+        });
+
+        // Queue Table Row Actions (Preview Alert, No-Show, Restore)
+        document.getElementById('queue-table-body').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-action]');
+          if (!btn) return;
+
+          const action = btn.getAttribute('data-action');
+          const id = Number(btn.getAttribute('data-id'));
+          const patient = state.patients.find((p) => p.id === id);
+          if (!patient) return;
+
+          if (action === 'preview') {
+            state.selectedPatientId = patient.id;
+            showToast(`Loaded WhatsApp alert for Serial #${patient.serial} (${patient.name}).`, 'teal');
+            render();
+          } else if (action === 'noshow') {
+            patient.status = 'No-Show';
+            showToast(`Marked Serial #${patient.serial} (${patient.name}) as No-Show. Queue shifted up.`, 'amber');
+            render();
+          } else if (action === 'restore') {
+            patient.status = 'Waiting';
+            showToast(`Restored Serial #${patient.serial} (${patient.name}) to waiting queue.`, 'teal');
+            render();
+          }
+        });
+
+        // Clinic Safety Buffer Slider (15–45 min)
+        document.getElementById('slider-buffer').addEventListener('input', (e) => {
+          state.arrivalBufferMin = Number(e.target.value);
+          render();
+        });
+
+        // No-Show Rate Slider (0–30%)
+        document.getElementById('slider-noshow').addEventListener('input', (e) => {
+          state.noShowRate = Number(e.target.value) / 100;
+          render();
+        });
+
+        // Reset Demo Button
+        document.getElementById('btn-reset-demo').addEventListener('click', () => {
+          resetDemo();
+          showToast('Demo reset to initial evening chamber state.', 'teal');
+        });
+      }
 
       // =====================================================================
       // 7. INITIALIZATION & LIVE CLOCK
       // =====================================================================
-      function startClock() {
+      function resetDemo() {
+        state.anchorTime = new Date();
+        state.sessionDelayMin = 0;
+        state.noShowRate = 0.12;
+        state.arrivalBufferMin = DEFAULT_BUFFER_MIN;
+        state.selectedPatientId = 16;
+        state.nextSerial = 19;
+        state.patients = createInitialPatients();
+
+        document.getElementById('slider-buffer').value = String(DEFAULT_BUFFER_MIN);
+        document.getElementById('slider-noshow').value = '12';
+        render();
+      }
+
+      function updateClock() {
         const clockEl = document.getElementById('live-clock');
-        const tick = () => {
-          if (clockEl) clockEl.textContent = formatClock(new Date());
-        };
-        tick();
-        setInterval(tick, 1000);
+        if (clockEl) {
+          clockEl.textContent = formatClock(new Date());
+        }
       }
 
       window.addEventListener('DOMContentLoaded', () => {
         try {
-          state.patients = createInitialPatients();
-          startClock();
-          render();
+          bindEvents();
+          resetDemo();
+          updateClock();
+          setInterval(updateClock, 1000);
         } catch (err) {
           console.error('DocSerial initialization error:', err);
+          showToast('An error occurred while initializing DocSerial.', 'rose');
         }
       });
     })();
